@@ -1,90 +1,87 @@
 # pip install streamlit tensorflow pillow numpy pandas
 
 import streamlit as st
-import pandas as pd
 import numpy as np
 from PIL import Image
-from tensorflow.keras.preprocessing import image
 from tensorflow.keras.models import load_model
+from tensorflow.keras.preprocessing.image import img_to_array
 
-# ---------------- Page ----------------
-st.set_page_config(page_title="Face Mask Detection", page_icon="😷")
+# ---------------- Page Config ----------------
+st.set_page_config(
+    page_title="Face Mask Detection",
+    page_icon="😷",
+    layout="centered"
+)
 
 st.title("😷 Face Mask Detection")
 
-# ---------------- Session State ----------------
-if "open_camera" not in st.session_state:
-    st.session_state.open_camera = False
-
 # ---------------- Load Model ----------------
+@st.cache_resource
+def load_my_model():
+    return load_model("mask_final.keras", compile=False)
+
 try:
-    model = load_model("mask_final.keras")
+    model = load_my_model()
 except Exception as e:
-    st.error(f"Error loading model:\n{e}")
+    st.error(f"Model Loading Error:\n{e}")
     st.stop()
 
-# ---------------- Upload Image ----------------
+# ---------------- Prediction Function ----------------
+def predict_mask(img):
+
+    img = img.convert("RGB")
+    img = img.resize((128, 128))
+
+    img = img_to_array(img)
+    img = img.astype("float32") / 255.0
+    img = np.expand_dims(img, axis=0)
+
+    pred = model.predict(img, verbose=0)
+    prob = float(pred[0][0])
+
+    return prob
+
+# ---------------- Upload ----------------
 uploaded_file = st.file_uploader(
-    "Upload an Image",
+    "Upload Image",
     type=["jpg", "jpeg", "png"]
 )
 
-if uploaded_file is not None:
+if uploaded_file:
 
-    st.image(uploaded_file, caption="Uploaded Image", use_container_width=True)
+    image = Image.open(uploaded_file)
 
-    img = Image.open(uploaded_file).convert("RGB")
-    img = img.resize((128, 128))
+    st.image(image, caption="Uploaded Image", use_container_width=True)
 
-    img_array = image.img_to_array(img)
-    img_array = img_array / 255.0
-    img_array = np.expand_dims(img_array, axis=0)
+    prob = predict_mask(image)
 
-    prediction = model.predict(img_array, verbose=0)
+    st.progress(min(prob, 1.0))
 
-    prob = prediction[0][0]
+    st.write(f"Prediction Score : {prob:.4f}")
 
-    if prob > 0.5:
-        st.error(f"Prediction : WITHOUT MASK 😷\nConfidence : {prob*100:.2f}%")
+    if prob >= 0.5:
+        st.success(f"✅ WITH MASK\nConfidence : {prob*100:.2f}%")
     else:
-        st.success(f"Prediction : WITH MASK ✅\nConfidence : {(1-prob)*100:.2f}%")
+        st.error(f"❌ WITHOUT MASK\nConfidence : {(1-prob)*100:.2f}%")
 
-# ---------------- Camera Buttons ----------------
-st.markdown("---")
-
-col1, col2 = st.columns(2)
-
-with col1:
-    if st.button("📸 Open Camera"):
-        st.session_state.open_camera = True
-
-with col2:
-    if st.button("❌ Close Camera"):
-        st.session_state.open_camera = False
+st.divider()
 
 # ---------------- Camera ----------------
-if st.session_state.open_camera:
+camera = st.camera_input("📸 Capture Image")
 
-    camera_image = st.camera_input("Click Photo")
+if camera:
 
-    if camera_image is not None:
+    image = Image.open(camera)
 
-        img = Image.open(camera_image).convert("RGB")
-        img = img.resize((128, 128))
+    st.image(image, caption="Captured Image", use_container_width=True)
 
-        img_array = image.img_to_array(img)
-        img_array = img_array / 255.0
-        img_array = np.expand_dims(img_array, axis=0)
+    prob = predict_mask(image)
 
-        prediction = model.predict(img_array, verbose=0)
+    st.progress(min(prob, 1.0))
 
-        confidence = prediction[0][0]
+    st.write(f"Prediction Score : {prob:.4f}")
 
-        if confidence > 0.5:
-            st.error(f"WITHOUT MASK 😷\nConfidence : {confidence*100:.2f}%")
-        else:
-            st.success(f"WITH MASK ✅\nConfidence : {(1-confidence)*100:.2f}%")
-
-        st.session_state.open_camera = False
-
-st.markdown("---")
+    if prob >= 0.5:
+        st.success(f"✅ WITH MASK\nConfidence : {prob*100:.2f}%")
+    else:
+        st.error(f"❌ WITHOUT MASK\nConfidence : {(1-prob)*100:.2f}%")
